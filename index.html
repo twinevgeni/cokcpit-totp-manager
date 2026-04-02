@@ -3,22 +3,22 @@
 <head>
     <meta charset="utf-8">
     <title>TOTP Setup</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="../base1/cockpit.js"></script>
     <script src="qrcode.min.js"></script>
-    <script type="module" src="app.js"></script>
-    <style>
-        body { font-family: sans-serif; padding: 20px; background: #111; color: #eee; }
-        button { margin: 5px; padding: 6px 10px; }
-        canvas { margin-top: 10px; display: none; }
-        .totp-section { margin-top: 15px; }
-    </style>
+    <script src="app.js"></script>
 </head>
 <body>
-
-<h2>TOTP Setup for User: <span id="user-name"></span></h2>
-<button id="generate-totp-btn">Generate TOTP QR</button>
-
-<canvas id="qrcode"></canvas>
-<pre id="secret"></pre>
-
+<div class="totp-section">
+    <h2>Централизованная настройка TOTP</h2>
+    <p id="status">Загрузка списка пользователей...</p>
+    <div class="controls">
+        <label for="user-select">Пользователь:</label>
+        <select id="user-select"></select>
+        <button id="generate-totp-btn">Сгенерировать / обновить TOTP</button>
+    </div>
+    <canvas id="qrcode"></canvas>
+    <pre id="secret"></pre>
+</div>
 </body>
 </html>

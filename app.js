@@ -1,67 +1,145 @@
-import cockpit from "cockpit";
+let generateTotpBtn;
+let userSelect;
+let qrCanvas;
+let secretBlock;
+let statusBlock;
 
-// Получаем элементы
-const generateTotpBtn = document.getElementById("generate-totp-btn");
-const qrCanvas = document.getElementById("qrcode");
-const secretBlock = document.getElementById("secret");
-const userNameElement = document.getElementById("user-name");
+let users = [];
 
-let currentUser = "";  // Этот параметр будет передан из Cockpit API
+function bindDom() {
+    generateTotpBtn = document.getElementById("generate-totp-btn");
+    userSelect = document.getElementById("user-select");
+    qrCanvas = document.getElementById("qrcode");
+    secretBlock = document.getElementById("secret");
+    statusBlock = document.getElementById("status");
 
-// Слушатель события
-generateTotpBtn.addEventListener("click", generateTotp);
+    if (!generateTotpBtn || !userSelect || !qrCanvas || !secretBlock || !statusBlock) {
+        console.error("TOTP UI elements were not found in DOM");
+        return false;
+    }
 
-// Получаем список пользователей с Cockpit API
-async function loadUserData() {
-    const data = await cockpit.spawn(["whoami"]);
-    currentUser = data.trim();
-    userNameElement.innerText = currentUser;  // Отображаем имя пользователя
+    generateTotpBtn.addEventListener("click", generateTotp);
+    return true;
 }
 
-// Генерация QR и секрета
-async function generateTotp() {
-    await ensureTotp(currentUser);  // Убедиться, что TOTP настроен
-    const secret = await getSecret(currentUser);  // Получить секрет
-    const uri = buildUri(currentUser, secret);  // Сгенерировать URI для TOTP
+function setStatus(text) {
+    statusBlock.innerText = text;
+}
 
-    secretBlock.innerText = `Secret: ${secret}`;
-    QRCode.toCanvas(qrCanvas, uri, err => {
-        if (err) console.error(err);
-        qrCanvas.style.display = 'block'; // Показываем QR
+async function loadUsers() {
+    const cmd = "getent passwd | awk -F: '($3 >= 1000 && $7 !~ /(nologin|false)$/) {print $1}'";
+    const data = await cockpit.spawn(["sh", "-ec", cmd], { superuser: "require" });
+    users = data
+        .split("\n")
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b));
+
+    userSelect.innerHTML = "";
+    users.forEach((user) => {
+        const option = document.createElement("option");
+        option.value = user;
+        option.textContent = user;
+        userSelect.appendChild(option);
     });
 }
 
-// Проверка / генерация TOTP
-async function ensureTotp(user) {
-    const path = `/home/${user}/.google_authenticator`;
+async function init() {
+    if (!bindDom()) {
+        return;
+    }
 
     try {
-        await cockpit.spawn(["test", "-f", path], { superuser: "require" });
-    } catch {
-        await cockpit.spawn([
-            "sudo", "-u", user,
-            "google-authenticator",
-            "-t", "-d", "-f", "-r", "3", "-R", "30", "-W"
-        ], { superuser: "require" });
+        await loadUsers();
+        if (users.length === 0) {
+            setStatus("Не найдено пользователей для настройки TOTP.");
+            generateTotpBtn.disabled = true;
+            return;
+        }
+
+        setStatus(`Найдено пользователей: ${users.length}`);
+        generateTotpBtn.disabled = false;
+    } catch (error) {
+        console.error(error);
+        setStatus("Ошибка загрузки списка пользователей. Проверьте права администратора.");
+        generateTotpBtn.disabled = true;
     }
 }
 
-// Получение секрета из .google_authenticator
-async function getSecret(user) {
-    const path = `/home/${user}/.google_authenticator`;
+async function generateTotp() {
+    const selectedUser = userSelect.value;
+    if (!selectedUser) {
+        setStatus("Выберите пользователя.");
+        return;
+    }
 
-    const data = await cockpit.spawn(
-        ["head", "-n", "1", path],
-        { superuser: "require" }
-    );
+    setStatus(`Генерация TOTP для ${selectedUser}...`);
+    generateTotpBtn.disabled = true;
+
+    try {
+        await ensureTotp(selectedUser);
+        const secret = await getSecret(selectedUser);
+        const uri = buildUri(selectedUser, secret);
+
+        secretBlock.innerText = `Пользователь: ${selectedUser}\nСекрет: ${secret}`;
+        QRCode.toCanvas(qrCanvas, uri, (err) => {
+            if (err) {
+                console.error(err);
+                setStatus(`Ошибка построения QR для ${selectedUser}.`);
+                return;
+            }
+
+            qrCanvas.style.display = "block";
+            setStatus(`TOTP готов для ${selectedUser}.`);
+        });
+    } catch (error) {
+        console.error(error);
+        setStatus(`Не удалось создать TOTP для ${selectedUser}.`);
+    } finally {
+        generateTotpBtn.disabled = false;
+    }
+}
+
+async function getUserHome(user) {
+    const data = await cockpit.spawn(["sh", "-ec", `getent passwd ${user} | cut -d: -f6`], {
+        superuser: "require"
+    });
 
     return data.trim();
 }
 
-// Генерация URI для TOTP
-function buildUri(user, secret) {
-    const issuer = "MyServer";
-    return `otpauth://totp/${user}@${issuer}?secret=${secret}&issuer=${issuer}`;
+function escapeShellArg(value) {
+    return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-loadUserData();  // Загружаем данные пользователя при старте
+async function ensureTotp(user) {
+    const homePath = await getUserHome(user);
+    const path = `${homePath}/.google_authenticator`;
+
+    const escapedUser = escapeShellArg(user);
+    const escapedPath = escapeShellArg(path);
+    const command = `timeout 20s google-authenticator -t -d -f -r 3 -R 30 -W -s ${escapedPath}; chown ${escapedUser} ${escapedPath}`;
+    await cockpit.spawn(["sh", "-ec", command], { superuser: "require" });
+}
+
+async function getSecret(user) {
+    const homePath = await getUserHome(user);
+    const path = `${homePath}/.google_authenticator`;
+
+    const data = await cockpit.spawn(["head", "-n", "1", path], {
+        superuser: "require"
+    });
+
+    return data.trim();
+}
+
+function buildUri(user, secret) {
+    const issuer = "Cockpit";
+    return `otpauth://totp/${encodeURIComponent(user)}@${encodeURIComponent(issuer)}?secret=${encodeURIComponent(secret)}&issuer=${encodeURIComponent(issuer)}`;
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+} else {
+    init();
+}

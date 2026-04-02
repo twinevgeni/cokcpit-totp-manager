@@ -1,12 +1,9 @@
 {
   "version": 1,
   "tools": {
-    "totp-manager": {
+    "user-page": {
       "label": "TOTP Setup",
       "path": "index.html"
     }
-  },
-  "external": {
-    "users": "index.html"
   }
 }

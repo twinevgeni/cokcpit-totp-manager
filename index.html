@@ -4,37 +4,21 @@
     <meta charset="utf-8">
     <title>TOTP Setup</title>
     <script src="qrcode.min.js"></script>
-    <script src="cockpit.js"></script>
     <script type="module" src="app.js"></script>
     <style>
-        body { font-family: sans-serif; padding: 0; margin: 0; background: transparent; color: #eee; }
-        button { 
-            background: #0066cc; 
-            color: white; 
-            border: none; 
-            padding: 8px 16px; 
-            border-radius: 4px; 
-            cursor: pointer;
-            margin: 10px 0;
-        }
-        button:hover { background: #004499; }
-        canvas { margin-top: 15px; display: none; background: white; padding: 10px; border-radius: 4px; }
-        .totp-section {
-            margin: 0;
-            padding: 0;
-        }
-        pre { background: #222; padding: 10px; border-radius: 4px; overflow-x: auto; }
-        h2 { font-size: 1.2rem; color: #fff; margin-bottom: 15px; }
+        body { font-family: sans-serif; padding: 20px; background: #111; color: #eee; }
+        button { margin: 5px; padding: 6px 10px; }
+        canvas { margin-top: 10px; display: none; }
+        .totp-section { margin-top: 15px; }
     </style>
 </head>
 <body>
 
-<div id="totp-section" class="totp-section">
-    <h2 id="user-display">Настройка TOTP</h2>
-    <button id="generate-totp-btn">Generate TOTP QR</button>
-    <canvas id="qrcode"></canvas>
-    <pre id="secret"></pre>
-</div>
+<h2>TOTP Setup for User: <span id="user-name"></span></h2>
+<button id="generate-totp-btn">Generate TOTP QR</button>
+
+<canvas id="qrcode"></canvas>
+<pre id="secret"></pre>
 
 </body>
 </html>

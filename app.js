@@ -77,8 +77,7 @@ async function generateTotp() {
     generateTotpBtn.disabled = true;
 
     try {
-        await ensureTotp(selectedUser);
-        const secret = await getSecret(selectedUser);
+        const secret = await ensureTotp(selectedUser);
         const uri = buildUri(selectedUser, secret);
 
         secretBlock.innerText = `Пользователь: ${selectedUser}\nСекрет: ${secret}`;
@@ -112,14 +111,47 @@ function escapeShellArg(value) {
     return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+function generateBase32Secret(length = 32) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const random = new Uint8Array(length);
+    crypto.getRandomValues(random);
+
+    return Array.from(random, (value) => alphabet[value % alphabet.length]).join("");
+}
+
+function generateScratchCode() {
+    const random = new Uint32Array(1);
+    crypto.getRandomValues(random);
+
+    return String(10000000 + (random[0] % 90000000));
+}
+
+function buildGoogleAuthenticatorFile(secret) {
+    const scratchCodes = Array.from({ length: 5 }, () => generateScratchCode());
+
+    return [
+        secret,
+        '" RATE_LIMIT 3 30',
+        '" WINDOW_SIZE 17',
+        '" DISALLOW_REUSE',
+        '" TOTP_AUTH',
+        ...scratchCodes
+    ].join("\n");
+}
+
 async function ensureTotp(user) {
     const homePath = await getUserHome(user);
     const path = `${homePath}/.google_authenticator`;
 
     const escapedUser = escapeShellArg(user);
     const escapedPath = escapeShellArg(path);
-    const command = `timeout 20s google-authenticator -t -d -f -r 3 -R 30 -W -s ${escapedPath}; chown ${escapedUser} ${escapedPath}`;
+    const secret = generateBase32Secret();
+    const fileContent = buildGoogleAuthenticatorFile(secret);
+    const escapedContent = escapeShellArg(fileContent);
+    const command = `umask 077; printf '%s\n' ${escapedContent} > ${escapedPath}; chown ${escapedUser} ${escapedPath}`;
     await cockpit.spawn(["sh", "-ec", command], { superuser: "require" });
+
+    return secret;
 }
 
 async function getSecret(user) {
